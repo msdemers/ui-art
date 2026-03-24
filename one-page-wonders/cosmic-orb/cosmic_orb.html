@@ -15,6 +15,7 @@
             overflow: hidden;
             font-family: sans-serif;
             color: white;
+            cursor: default; /* Fallback for the body */
         }
         
         #canvas-container {
@@ -29,11 +30,12 @@
         canvas {
             display: block;
             background: radial-gradient(circle at center, #0a0e1c 0%, #020205 100%);
-            cursor: grab;
+            /* Hide default cursors to show the custom Wisp */
+            cursor: none; 
         }
 
         canvas:active {
-            cursor: grabbing;
+            cursor: none;
         }
     </style>
 </head>
@@ -51,16 +53,16 @@
     const cx = width / 2;
     const cy = height / 2;
 
-    // Background Constellations Setup
+    // --- Background Constellations Setup ---
     const bgCanvas = document.createElement('canvas');
-    const parallaxPadding = 60; // Extra width/height to hide the edges when shifting
+    const parallaxPadding = 60; 
     bgCanvas.width = width + parallaxPadding * 2;
     bgCanvas.height = height + parallaxPadding * 2;
     const bgCtx = bgCanvas.getContext('2d');
 
     function createConstellations() {
         const stars = [];
-        const numStars = 250; // Increased slightly for the larger canvas
+        const numStars = 250;
         
         for (let i = 0; i < numStars; i++) {
             stars.push({
@@ -104,7 +106,7 @@
     }
     createConstellations();
 
-    // Orb Setup
+    // --- Orb Setup ---
     const numPoints = 1500;
     const radius = 260;
     const points = [];
@@ -119,31 +121,44 @@
         let x = Math.cos(theta) * rad * radius;
         let z = Math.sin(theta) * rad * radius;
 
-        // Generate a random multiplier between 0.3 (tiny) and 1.5 (large)
         let randomSize = Math.random() * 1.2 + 0.3;
 
         points.push({
             x: x, y: y * radius, z: z,
             ox: x, oy: y * radius, oz: z,
-            baseSize: randomSize // Store it permanently for this point
+            baseSize: randomSize
         });
     }
 
-    // Interaction State
+    // --- Interaction State ---
     let isDragging = false;
     let prevMouse = { x: 0, y: 0 };
     let dragVel = { x: 0, y: 0 };
     
     let mouseHover = false;
     let mouse3D = { x: 0, y: 0, z: 0 };
-    
-    // New Parallax State
+
     let mouseNormX = 0;
     let mouseNormY = 0;
     let bgOffsetX = 0;
     let bgOffsetY = 0;
 
-    // Mouse Events
+    // Reticle (Echoing Wisp) State
+    let mouseInCanvas = false;
+    let targetMouse = { x: 0, y: 0 };
+    let wisp = { x: 0, y: 0, vx: 0, vy: 0 };
+    let echoes = [];
+    let lastEchoTime = 0;
+
+    // --- Mouse Events ---
+    canvas.addEventListener('mouseenter', () => mouseInCanvas = true);
+    
+    window.addEventListener('mouseleave', () => {
+        isDragging = false;
+        mouseHover = false;
+        mouseInCanvas = false;
+    });
+
     canvas.addEventListener('mousedown', (e) => {
         const rect = canvas.getBoundingClientRect();
         const mx = e.clientX - rect.left - cx;
@@ -163,13 +178,16 @@
         const mx = rawX - cx;
         const my = rawY - cy;
 
-        // Track normalized mouse position for parallax (-1 to 1)
+        // Reticle target
+        targetMouse.x = mx;
+        targetMouse.y = my;
+
+        // Parallax normalized values
         mouseNormX = mx / cx;
         mouseNormY = my / cy;
 
         const d2 = mx * mx + my * my;
         const r2 = radius * radius;
-        
         if (d2 <= r2) {
             mouseHover = true;
             mouse3D = { x: mx, y: my, z: Math.sqrt(r2 - d2) };
@@ -187,12 +205,8 @@
     });
 
     window.addEventListener('mouseup', () => isDragging = false);
-    window.addEventListener('mouseleave', () => {
-        isDragging = false;
-        mouseHover = false;
-    });
 
-    // Rotation Math
+    // --- Rotation Math ---
     function rotatePoints(pts, angleX, angleY) {
         const cx = Math.cos(angleX), sx = Math.sin(angleX);
         const cy = Math.cos(angleY), sy = Math.sin(angleY);
@@ -212,14 +226,13 @@
 
     let time = 0;
 
-    // Main Animation Loop
-    // Main Animation Loop
+    // --- Main Animation Loop ---
     function animate() {
-        // 1. Reset to normal blending for the background and clearing
-        ctx.globalCompositeOperation = 'source-over'; 
+        // Reset blend mode for background
+        ctx.globalCompositeOperation = 'source-over';
         ctx.clearRect(0, 0, width, height);
         
-        // Parallax background logic
+        // Parallax background
         bgOffsetX += (-mouseNormX * parallaxPadding - bgOffsetX) * 0.05;
         bgOffsetY += (-mouseNormY * parallaxPadding - bgOffsetY) * 0.05;
         ctx.drawImage(bgCanvas, -parallaxPadding + bgOffsetX, -parallaxPadding + bgOffsetY);
@@ -251,87 +264,72 @@
         }
         projected.sort((a, b) => a.z - b.z);
 
-        // 2. Switch to Additive Blending for the energy dots
+        // Switch to Additive Blending for the lights
         ctx.globalCompositeOperation = 'lighter';
 
         for (let p of projected) {
             let px = p.ref.x, py = p.ref.y, pz = p.ref.z;
             let ox = p.ref.ox, oy = p.ref.oy, oz = p.ref.oz;
 
-            // 1. Calculate Organic Wave (Drifting slowly)
+            // Organic Wave (Slow drifting)
             let waveX = Math.sin(ox * 0.02 + time * 0.5);
             let waveY = Math.cos(oy * 0.025 - time * 0.4);
             let waveZ = Math.sin(oz * 0.015 + time * 0.3);
-            
             let wave = ((waveX + waveY + waveZ) / 3 + 1) / 2;
 
             let mouseEffect = 0;
             if (mouseHover && pz > 0) {
-                let dist = Math.hypot(px - mouse3D.x, py - mouse3D.y, pz - mouse3D.z);
+                let dist = Math.hypot(px - targetMouse.x, py - targetMouse.y, pz - mouse3D.z);
                 const influenceRadius = 220;
                 
                 if (dist < influenceRadius) {
-                    // 1. Halved Pulse Rate (36 BPM / 0.6 beats per second)
+                    // 36 BPM Pulse (Frame-rate independent)
                     let realTimeSeconds = performance.now() / 1000;
                     let throb = (Math.sin(realTimeSeconds * 0.6 * Math.PI * 2) + 1) / 2;
                     
                     let falloff = 1 - (dist / influenceRadius);
                     falloff = falloff * falloff;
                     
-                    // 2. Split the effect: mostly constant, partially pulsing
-                    // A solid base of 1.4 ensures it always pierces the magenta threshold.
-                    // The throb is reduced to a 0.5 multiplier, acting as a gentle swell on top.
                     let constantGlow = 1.4;
                     let pulseGlow = throb * 0.5;
                     
-                    // 3. Apply the spatial falloff to the combined light pool
                     mouseEffect = (constantGlow + pulseGlow) * falloff; 
                 }
             }
 
-            // Boost Overall Brightness
             let intensity = (wave * 1.6) + mouseEffect;
             intensity = Math.max(0, Math.min(2.5, intensity)); 
 
             let baseAlpha = pz < 0 ? 0.05 : 0.4;
             let alpha = Math.min(1, baseAlpha + intensity * 0.5);
             
-            // New: Z-Axis Depth Damping
-            // If the point is on the back half (pz < 0), we calculate how far back it is.
-            // Math.abs(pz) / radius gives a percentage from 0 (equator) to 1 (very back).
-            // Multiplying by 0.6 means the very back dots shrink by an extra 60%.
+            // Z-Axis Depth Damping & Randomized Sizing
             let depthDamping = pz < 0 ? 1 - (Math.abs(pz) / radius) * 0.6 : 1;
-            
-            // Apply the random baseSize to the final visual footprint
             let size = (0.5 + intensity * 1.8) * p.scale * depthDamping * p.ref.baseSize;
 
-            // 2. Color Mapping (Lerping)
-            // Normalize intensity from a 0-2.5 scale down to a 0.0-1.0 scale
+            // Color Mapping: Blue -> Cyan -> Magenta
             let t = intensity / 2.5; 
             let r, g, b;
 
             if (t < 0.5) {
-                // Lower half: Map from Deep Cosmic Blue to Bright Cyan
-                let localT = t * 2; // Scale to 0.0 - 1.0 for this segment
+                let localT = t * 2; 
                 r = Math.floor(10 + (0 - 10) * localT);
                 g = Math.floor(30 + (255 - 30) * localT);
                 b = Math.floor(100 + (255 - 100) * localT);
             } else {
-                // Upper half: Map from Bright Cyan to Vibrant Magenta (The Peaks)
                 let localT = (t - 0.5) * 2;
                 r = Math.floor(0 + (255 - 0) * localT);
                 g = Math.floor(255 + (0 - 255) * localT);
-                b = Math.floor(255 + (255 - 255) * localT); // Stays at 255
+                b = Math.floor(255 + (255 - 255) * localT); 
             }
 
-            // 3. Render the Glow and Core
-            // Outer diffuse glow
+            // Outer Glow
             ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.25})`;
             ctx.beginPath();
             ctx.arc(p.x2d, p.y2d, size * 2.5, 0, Math.PI * 2);
             ctx.fill();
 
-            // Inner bright core (push the RGB channels slightly closer to white for a hotter center)
+            // Inner Core
             let coreR = Math.min(255, r + 50);
             let coreG = Math.min(255, g + 50);
             let coreB = Math.min(255, b + 50);
@@ -342,8 +340,72 @@
             ctx.fill();
         }
 
+        // --- Echoing Wisp Reticle ---
+        if (mouseInCanvas) {
+            const stiffness = 0.08;
+            const damping = 0.82; 
+            
+            let ax = (targetMouse.x - wisp.x) * stiffness;
+            let ay = (targetMouse.y - wisp.y) * stiffness;
+            
+            wisp.vx = (wisp.vx + ax) * damping;
+            wisp.vy = (wisp.vy + ay) * damping;
+            wisp.x += wisp.vx;
+            wisp.y += wisp.vy;
+
+            // Spawn Echoes
+            if (time - lastEchoTime > 0.4) {
+                echoes.push({ x: wisp.x, y: wisp.y, radius: 2, alpha: 0.6 });
+                lastEchoTime = time;
+            }
+
+            ctx.save();
+            ctx.translate(cx, cy); 
+
+            // Update and draw Echoes
+            for (let i = echoes.length - 1; i >= 0; i--) {
+                let e = echoes[i];
+                e.radius += 1.2; 
+                e.alpha -= 0.02; 
+
+                if (e.alpha <= 0) {
+                    echoes.splice(i, 1);
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(0, 255, 255, ${e.alpha})`;
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+            }
+
+            // --- Calculate Squash and Stretch ---
+            // 1. Get the current speed and direction of the physics wisp
+            let wispSpeed = Math.hypot(wisp.vx, wisp.vy);
+            let wispAngle = Math.atan2(wisp.vy, wisp.vx);
+
+            // 2. Map speed to visual stretch (capped so it doesn't break at extreme speeds)
+            // As it speeds up, it gets longer (radiusX) and slightly thinner (radiusY)
+            let stretchX = 4 + Math.min(wispSpeed * 0.4, 12);
+            let stretchY = Math.max(1.5, 4 - wispSpeed * 0.1);
+
+            // Draw the Wisp (Squashed and Stretched)
+            ctx.beginPath();
+            // ctx.ellipse takes: x, y, radiusX, radiusY, rotation, startAngle, endAngle
+            ctx.ellipse(wisp.x, wisp.y, stretchX, stretchY, wispAngle, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(200, 255, 255, 0.9)';
+            ctx.shadowColor = 'rgba(0, 255, 255, 1)';
+            ctx.shadowBlur = 15; 
+            ctx.fill();
+
+            ctx.restore();
+        }
+
         requestAnimationFrame(animate);
     }
 
     animate();
 </script>
+
+</body>
+</html>
