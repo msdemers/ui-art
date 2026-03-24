@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cosmic 3D Orb</title>
+    <title>Cosmic 3D Orb with Asteroid Core</title>
     <style>
         body {
             background-color: #030308;
@@ -30,7 +30,7 @@
         canvas {
             display: block;
             background: radial-gradient(circle at center, #0a0e1c 0%, #020205 100%);
-            cursor: none; /* Hide default cursor */
+            cursor: none; 
         }
 
         canvas:active {
@@ -51,6 +51,7 @@
     const height = canvas.height;
     const cx = width / 2;
     const cy = height / 2;
+    const focalLength = 800;
 
     // --- Background Constellations Setup ---
     const bgCanvas = document.createElement('canvas');
@@ -62,7 +63,6 @@
     function createConstellations() {
         const stars = [];
         const numStars = 250;
-        
         for (let i = 0; i < numStars; i++) {
             stars.push({
                 x: Math.random() * bgCanvas.width,
@@ -71,22 +71,15 @@
                 alpha: Math.random() * 0.8 + 0.2
             });
         }
-
         bgCtx.lineWidth = 0.5;
         for (let i = 0; i < 50; i++) {
             let s1 = stars[Math.floor(Math.random() * stars.length)];
-            let closest = null;
-            let minDist = Infinity;
-            
+            let closest = null, minDist = Infinity;
             for (let s2 of stars) {
                 if (s1 === s2) continue;
                 let d = Math.hypot(s1.x - s2.x, s1.y - s2.y);
-                if (d < 120 && d < minDist) {
-                    minDist = d;
-                    closest = s2;
-                }
+                if (d < 120 && d < minDist) { minDist = d; closest = s2; }
             }
-            
             if (closest) {
                 bgCtx.beginPath();
                 bgCtx.moveTo(s1.x, s1.y);
@@ -95,7 +88,6 @@
                 bgCtx.stroke();
             }
         }
-
         for (let star of stars) {
             bgCtx.beginPath();
             bgCtx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
@@ -105,28 +97,59 @@
     }
     createConstellations();
 
-    // --- Orb Setup ---
+    // --- Orb Cloud Setup ---
     const numPoints = 1500;
-    const radius = 260;
+    const orbRadius = 260;
     const points = [];
-    const focalLength = 800;
-
     const phi = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < numPoints; i++) {
         let y = 1 - (i / (numPoints - 1)) * 2;
         let rad = Math.sqrt(1 - y * y);
         let theta = phi * i;
-        
-        let x = Math.cos(theta) * rad * radius;
-        let z = Math.sin(theta) * rad * radius;
-
-        let randomSize = Math.random() * 1.2 + 0.3;
-
+        let x = Math.cos(theta) * rad * orbRadius;
+        let z = Math.sin(theta) * rad * orbRadius;
         points.push({
-            x: x, y: y * radius, z: z,
-            ox: x, oy: y * radius, oz: z,
-            baseSize: randomSize
+            x: x, y: y * orbRadius, z: z,
+            ox: x, oy: y * orbRadius, oz: z,
+            baseSize: Math.random() * 1.2 + 0.3
         });
+    }
+
+    // --- Procedural Asteroid Core Setup ---
+    const astRadius = 75;
+    const astBands = 14;
+    const astSegments = 14;
+    const astTargets = []; // Invisible vertices rigidly locked to cloud
+    const astVertices = []; // Visible vertices that spring toward targets
+    const astFaces = [];
+
+    // Generate Asteroid Geometry
+    for (let lat = 0; lat <= astBands; lat++) {
+        let theta = (lat * Math.PI) / astBands;
+        let sinTheta = Math.sin(theta), cosTheta = Math.cos(theta);
+        for (let lon = 0; lon <= astSegments; lon++) {
+            let phi = (lon * 2 * Math.PI) / astSegments;
+            let sinPhi = Math.sin(phi), cosPhi = Math.cos(phi);
+            let x = cosPhi * sinTheta;
+            let y = cosTheta;
+            let z = sinPhi * sinTheta;
+
+            // 3D Procedural Noise for rocky distortion
+            let noise = Math.sin(x*4) * Math.cos(y*4) * Math.sin(z*4);
+            let r = astRadius + noise * 12 + (Math.random() * 4);
+
+            let px = x * r, py = y * r, pz = z * r;
+            astTargets.push({ x: px, y: py, z: pz });
+            astVertices.push({ x: px, y: py, z: pz, vx: 0, vy: 0, vz: 0 });
+        }
+    }
+    // Generate Asteroid Faces (Quads)
+    for (let lat = 0; lat < astBands; lat++) {
+        for (let lon = 0; lon < astSegments; lon++) {
+            let first = (lat * (astSegments + 1)) + lon;
+            let second = first + astSegments + 1;
+            astFaces.push([first, second, second + 1, first + 1]);
+        }
     }
 
     // --- Interaction State ---
@@ -134,16 +157,10 @@
     let prevMouse = { x: 0, y: 0 };
     let dragDelta = { x: 0, y: 0 }; 
     let momentum = { x: 0, y: 0 };  
-    
     let mouseHover = false;
     let mouse3D = { x: 0, y: 0, z: 0 };
-
-    let mouseNormX = 0;
-    let mouseNormY = 0;
-    let bgOffsetX = 0;
-    let bgOffsetY = 0;
-
-    // Reticle (Echoing Wisp) State
+    let mouseNormX = 0, mouseNormY = 0;
+    let bgOffsetX = 0, bgOffsetY = 0;
     let mouseInCanvas = false;
     let targetMouse = { x: 0, y: 0 };
     let wisp = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -152,76 +169,44 @@
 
     // --- Mouse Events ---
     canvas.addEventListener('mouseenter', () => mouseInCanvas = true);
-    
-    window.addEventListener('mouseleave', () => {
-        isDragging = false;
-        mouseHover = false;
-        mouseInCanvas = false;
-    });
-
+    window.addEventListener('mouseleave', () => { isDragging = mouseHover = mouseInCanvas = false; });
     canvas.addEventListener('mousedown', (e) => {
         const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left - cx;
-        const my = e.clientY - rect.top - cy;
-        
-        if (mx * mx + my * my <= radius * radius * 1.5) {
+        const mx = e.clientX - rect.left - cx, my = e.clientY - rect.top - cy;
+        if (mx * mx + my * my <= orbRadius * orbRadius * 1.5) {
             isDragging = true;
             prevMouse = { x: e.clientX, y: e.clientY };
             dragDelta = { x: 0, y: 0 };
             momentum = { x: 0, y: 0 };
         }
     });
-
     window.addEventListener('mousemove', (e) => {
         const rect = canvas.getBoundingClientRect();
-        const rawX = e.clientX - rect.left;
-        const rawY = e.clientY - rect.top;
-        const mx = rawX - cx;
-        const my = rawY - cy;
-
-        // Reticle target
-        targetMouse.x = mx;
-        targetMouse.y = my;
-
-        // Parallax normalized values
-        mouseNormX = mx / cx;
-        mouseNormY = my / cy;
-
+        const mx = (e.clientX - rect.left) - cx, my = (e.clientY - rect.top) - cy;
+        targetMouse.x = mx; targetMouse.y = my;
+        mouseNormX = mx / cx; mouseNormY = my / cy;
         const d2 = mx * mx + my * my;
-        const r2 = radius * radius;
-        if (d2 <= r2) {
+        if (d2 <= orbRadius * orbRadius) {
             mouseHover = true;
-            mouse3D = { x: mx, y: my, z: Math.sqrt(r2 - d2) };
-        } else {
-            mouseHover = false;
-        }
-
+            mouse3D = { x: mx, y: my, z: Math.sqrt(orbRadius * orbRadius - d2) };
+        } else mouseHover = false;
+        
         if (isDragging) {
-            const dx = e.clientX - prevMouse.x;
-            const dy = e.clientY - prevMouse.y;
-            dragDelta.x += dx; 
-            dragDelta.y += dy;
+            dragDelta.x += e.clientX - prevMouse.x; 
+            dragDelta.y += e.clientY - prevMouse.y;
             prevMouse = { x: e.clientX, y: e.clientY };
         }
     });
-
     window.addEventListener('mouseup', () => isDragging = false);
 
     // --- Rotation Math ---
     function rotatePoints(pts, angleX, angleY) {
         const cx = Math.cos(angleX), sx = Math.sin(angleX);
         const cy = Math.cos(angleY), sy = Math.sin(angleY);
-
         for (let p of pts) {
-            let y1 = p.y * cx - p.z * sx;
-            let z1 = p.y * sx + p.z * cx;
-
-            let x2 = p.x * cy + z1 * sy;
-            let z2 = -p.x * sy + z1 * cy;
-
-            p.x = x2;
-            p.y = y1;
-            p.z = z2;
+            let y1 = p.y * cx - p.z * sx, z1 = p.y * sx + p.z * cx;
+            let x2 = p.x * cy + z1 * sy, z2 = -p.x * sy + z1 * cy;
+            p.x = x2; p.y = y1; p.z = z2;
         }
     }
 
@@ -229,149 +214,185 @@
 
     // --- Main Animation Loop ---
     function animate() {
-        // Reset blend mode for background
         ctx.globalCompositeOperation = 'source-over';
         ctx.clearRect(0, 0, width, height);
         
-        // Parallax background
+        // Background Parallax
         bgOffsetX += (-mouseNormX * parallaxPadding - bgOffsetX) * 0.05;
         bgOffsetY += (-mouseNormY * parallaxPadding - bgOffsetY) * 0.05;
         ctx.drawImage(bgCanvas, -parallaxPadding + bgOffsetX, -parallaxPadding + bgOffsetY);
 
         time += 0.04; 
 
-        // 1:1 Tactile Rotation & Momentum Logic
+        // 1. Rotation Tracking
         const baseRotation = 0.002;
-        let rotX = 0;
-        let rotY = 0;
+        let rotX = 0, rotY = 0;
 
         if (isDragging) {
-            let angleX = dragDelta.x / radius;
-            let angleY = dragDelta.y / radius;
-            
-            rotX = -angleY;
-            rotY = angleX;
-
+            let angleX = dragDelta.x / orbRadius, angleY = dragDelta.y / orbRadius;
+            rotX = -angleY; rotY = angleX;
             momentum.x = momentum.x * 0.5 + angleX * 0.5;
             momentum.y = momentum.y * 0.5 + angleY * 0.5;
-
-            dragDelta.x = 0;
-            dragDelta.y = 0;
+            dragDelta.x = dragDelta.y = 0;
         } else {
-            momentum.x *= 0.95;
-            momentum.y *= 0.95;
-            
-            rotX = -momentum.y;
-            rotY = momentum.x + baseRotation;
+            momentum.x *= 0.95; momentum.y *= 0.95;
+            rotX = -momentum.y; rotY = momentum.x + baseRotation;
         }
         
+        // 2. Apply Rigid Rotation to Cloud AND Asteroid Targets
         rotatePoints(points, rotX, rotY);
+        rotatePoints(astTargets, rotX, rotY);
 
-        // Project to 2D
-        const projected = [];
-        for (let i = 0; i < points.length; i++) {
-            let p = points[i];
-            let scale = focalLength / (focalLength - p.z);
-            projected.push({
-                x2d: p.x * scale + cx,
-                y2d: p.y * scale + cy,
-                z: p.z,
-                scale: scale,
-                ref: p 
+        // 3. Asteroid Vertex Spring Physics
+        const springK = 0.08;
+        const damp = 0.75; 
+        const projAstVerts = []; // We will fill this for face generation
+        for (let i = 0; i < astVertices.length; i++) {
+            let v = astVertices[i];
+            let t = astTargets[i];
+            
+            // Physics pull toward rigid targets
+            v.vx = (v.vx + (t.x - v.x) * springK) * damp;
+            v.vy = (v.vy + (t.y - v.y) * springK) * damp;
+            v.vz = (v.vz + (t.z - v.z) * springK) * damp;
+            v.x += v.vx; v.y += v.vy; v.z += v.vz;
+
+            // Project 3D to 2D for the Faces later
+            let scale = focalLength / (focalLength - v.z);
+            projAstVerts.push({
+                x2d: v.x * scale + cx,
+                y2d: v.y * scale + cy,
+                z: v.z, x: v.x, y: v.y, z_orig: v.z
             });
         }
+
+        // 4. Central Sorting Array
+        const projected = [];
+
+        // Project Cloud Orbs
+        for (let p of points) {
+            let scale = focalLength / (focalLength - p.z);
+            projected.push({
+                type: 'orb',
+                x2d: p.x * scale + cx, y2d: p.y * scale + cy,
+                z: p.z, scale: scale, ref: p 
+            });
+        }
+
+        // Build & Light Asteroid Faces
+        for (let face of astFaces) {
+            let v0 = projAstVerts[face[0]], v1 = projAstVerts[face[1]];
+            let v2 = projAstVerts[face[2]], v3 = projAstVerts[face[3]];
+
+            // Compute Face Normal for Lighting
+            let nx = (v1.y-v0.y)*(v2.z-v0.z) - (v1.z-v0.z)*(v2.y-v0.y);
+            let ny = (v1.z-v0.z)*(v2.x-v0.x) - (v1.x-v0.x)*(v2.z-v0.z);
+            let nz = (v1.x-v0.x)*(v2.y-v0.y) - (v1.y-v0.y)*(v2.x-v0.x);
+            let len = Math.hypot(nx, ny, nz);
+            nx /= len; ny /= len; nz /= len;
+
+            // Simple directional light from top-left
+            let lightDot = nx * -0.5 + ny * 0.5 + nz * 0.7;
+            let brightness = Math.max(0, lightDot);
+            
+            // Sort by the average Z of the face
+            let faceZ = (v0.z + v1.z + v2.z + v3.z) / 4;
+
+            projected.push({
+                type: 'face', z: faceZ, brightness: brightness,
+                pts: [v0, v1, v2, v3]
+            });
+        }
+
+        // 5. Z-Sort Everything (Orbs and Faces intermingled)
         projected.sort((a, b) => a.z - b.z);
 
-        // Switch to Additive Blending for the lights
-        ctx.globalCompositeOperation = 'lighter';
-
-        for (let p of projected) {
-            let px = p.ref.x, py = p.ref.y, pz = p.ref.z;
-            let ox = p.ref.ox, oy = p.ref.oy, oz = p.ref.oz;
-
-            // Organic Wave (Slow drifting)
-            let waveX = Math.sin(ox * 0.02 + time * 0.5);
-            let waveY = Math.cos(oy * 0.025 - time * 0.4);
-            let waveZ = Math.sin(oz * 0.015 + time * 0.3);
-            let wave = ((waveX + waveY + waveZ) / 3 + 1) / 2;
-
-            let mouseEffect = 0;
-            if (mouseHover && pz > 0) {
-                let dist = Math.hypot(px - targetMouse.x, py - targetMouse.y, pz - mouse3D.z);
-                const influenceRadius = 220;
-                
-                if (dist < influenceRadius) {
-                    // 36 BPM Pulse (Frame-rate independent)
-                    let realTimeSeconds = performance.now() / 1000;
-                    let throb = (Math.sin(realTimeSeconds * 0.6 * Math.PI * 2) + 1) / 2;
-                    
-                    let falloff = 1 - (dist / influenceRadius);
-                    falloff = falloff * falloff;
-                    
-                    let constantGlow = 1.4;
-                    let pulseGlow = throb * 0.5;
-                    
-                    mouseEffect = (constantGlow + pulseGlow) * falloff; 
+        // 6. Draw Loop with Optimized Blending Modes
+        let currentMode = 'source-over';
+        for (let item of projected) {
+            if (item.type === 'orb') {
+                if (currentMode !== 'lighter') {
+                    ctx.globalCompositeOperation = 'lighter';
+                    currentMode = 'lighter';
                 }
+                let p = item.ref;
+                let waveX = Math.sin(p.ox * 0.02 + time * 0.5);
+                let waveY = Math.cos(p.oy * 0.025 - time * 0.4);
+                let waveZ = Math.sin(p.oz * 0.015 + time * 0.3);
+                let wave = ((waveX + waveY + waveZ) / 3 + 1) / 2;
+
+                let mouseEffect = 0;
+                if (mouseHover && p.z > 0) {
+                    let dist = Math.hypot(p.x - targetMouse.x, p.y - targetMouse.y, p.z - mouse3D.z);
+                    if (dist < 220) {
+                        let realTime = performance.now() / 1000;
+                        let throb = (Math.sin(realTime * 0.6 * Math.PI * 2) + 1) / 2;
+                        let falloff = 1 - (dist / 220);
+                        mouseEffect = (1.4 + throb * 0.5) * (falloff * falloff); 
+                    }
+                }
+
+                let intensity = Math.max(0, Math.min(2.5, (wave * 1.6) + mouseEffect)); 
+                let baseAlpha = p.z < 0 ? 0.05 : 0.4;
+                let alpha = Math.min(1, baseAlpha + intensity * 0.5);
+                let depthDamping = p.z < 0 ? 1 - (Math.abs(p.z) / orbRadius) * 0.6 : 1;
+                let size = (0.5 + intensity * 1.8) * item.scale * depthDamping * p.baseSize;
+
+                let t = intensity / 2.5; 
+                let r, g, b;
+                if (t < 0.5) {
+                    let localT = t * 2; 
+                    r = Math.floor(10 + (0 - 10) * localT);
+                    g = Math.floor(30 + (255 - 30) * localT);
+                    b = Math.floor(100 + (255 - 100) * localT);
+                } else {
+                    let localT = (t - 0.5) * 2;
+                    r = Math.floor(0 + (255 - 0) * localT);
+                    g = Math.floor(255 + (0 - 255) * localT);
+                    b = Math.floor(255 + (255 - 255) * localT); 
+                }
+
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.25})`;
+                ctx.beginPath(); ctx.arc(item.x2d, item.y2d, size * 2.5, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = `rgba(${Math.min(255, r+50)}, ${Math.min(255, g+50)}, ${Math.min(255, b+50)}, ${alpha})`;
+                ctx.beginPath(); ctx.arc(item.x2d, item.y2d, size, 0, Math.PI * 2); ctx.fill();
+
+            } else if (item.type === 'face') {
+                if (currentMode !== 'source-over') {
+                    ctx.globalCompositeOperation = 'source-over';
+                    currentMode = 'source-over';
+                }
+                let pts = item.pts;
+                ctx.beginPath();
+                ctx.moveTo(pts[0].x2d, pts[0].y2d);
+                ctx.lineTo(pts[1].x2d, pts[1].y2d);
+                ctx.lineTo(pts[2].x2d, pts[2].y2d);
+                ctx.lineTo(pts[3].x2d, pts[3].y2d);
+                ctx.closePath();
+
+                // Dynamic lit colors for the dark slate asteroid
+                let baseR = 12, baseG = 15, baseB = 25;
+                let litR = 50, litG = 90, litB = 120;
+                let r = Math.floor(baseR + (litR - baseR) * item.brightness);
+                let g = Math.floor(baseG + (litG - baseG) * item.brightness);
+                let b = Math.floor(baseB + (litB - baseB) * item.brightness);
+
+                ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                ctx.strokeStyle = `rgba(${r+20}, ${g+20}, ${b+30}, 0.8)`;
+                ctx.lineWidth = 0.5;
+                ctx.fill();
+                ctx.stroke();
             }
-
-            let intensity = (wave * 1.6) + mouseEffect;
-            intensity = Math.max(0, Math.min(2.5, intensity)); 
-
-            let baseAlpha = pz < 0 ? 0.05 : 0.4;
-            let alpha = Math.min(1, baseAlpha + intensity * 0.5);
-            
-            // Z-Axis Depth Damping & Randomized Sizing
-            let depthDamping = pz < 0 ? 1 - (Math.abs(pz) / radius) * 0.6 : 1;
-            let size = (0.5 + intensity * 1.8) * p.scale * depthDamping * p.ref.baseSize;
-
-            // Color Mapping: Blue -> Cyan -> Magenta
-            let t = intensity / 2.5; 
-            let r, g, b;
-
-            if (t < 0.5) {
-                let localT = t * 2; 
-                r = Math.floor(10 + (0 - 10) * localT);
-                g = Math.floor(30 + (255 - 30) * localT);
-                b = Math.floor(100 + (255 - 100) * localT);
-            } else {
-                let localT = (t - 0.5) * 2;
-                r = Math.floor(0 + (255 - 0) * localT);
-                g = Math.floor(255 + (0 - 255) * localT);
-                b = Math.floor(255 + (255 - 255) * localT); 
-            }
-
-            // Outer Glow
-            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.25})`;
-            ctx.beginPath();
-            ctx.arc(p.x2d, p.y2d, size * 2.5, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Inner Core
-            let coreR = Math.min(255, r + 50);
-            let coreG = Math.min(255, g + 50);
-            let coreB = Math.min(255, b + 50);
-            
-            ctx.fillStyle = `rgba(${coreR}, ${coreG}, ${coreB}, ${alpha})`;
-            ctx.beginPath();
-            ctx.arc(p.x2d, p.y2d, size, 0, Math.PI * 2);
-            ctx.fill();
         }
 
         // --- Echoing Wisp Reticle ---
         if (mouseInCanvas) {
-            const stiffness = 0.08;
-            const damping = 0.82; 
-            
-            let ax = (targetMouse.x - wisp.x) * stiffness;
-            let ay = (targetMouse.y - wisp.y) * stiffness;
-            
-            wisp.vx = (wisp.vx + ax) * damping;
-            wisp.vy = (wisp.vy + ay) * damping;
-            wisp.x += wisp.vx;
-            wisp.y += wisp.vy;
+            ctx.globalCompositeOperation = 'lighter'; // Ensure reticle blends like energy
+            const stiffness = 0.08, wispDamp = 0.82; 
+            wisp.vx = (wisp.vx + (targetMouse.x - wisp.x) * stiffness) * wispDamp;
+            wisp.vy = (wisp.vy + (targetMouse.y - wisp.y) * stiffness) * wispDamp;
+            wisp.x += wisp.vx; wisp.y += wisp.vy;
 
-            // Spawn Echoes
             if (time - lastEchoTime > 0.4) {
                 echoes.push({ x: wisp.x, y: wisp.y, radius: 2, alpha: 0.6 });
                 lastEchoTime = time;
@@ -379,38 +400,25 @@
 
             ctx.save();
             ctx.translate(cx, cy); 
-
-            // Update and draw Echoes
             for (let i = echoes.length - 1; i >= 0; i--) {
                 let e = echoes[i];
-                e.radius += 1.2; 
-                e.alpha -= 0.02; 
-
-                if (e.alpha <= 0) {
-                    echoes.splice(i, 1);
-                } else {
-                    ctx.beginPath();
-                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+                e.radius += 1.2; e.alpha -= 0.02; 
+                if (e.alpha <= 0) echoes.splice(i, 1);
+                else {
+                    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
                     ctx.strokeStyle = `rgba(0, 255, 255, ${e.alpha})`;
-                    ctx.lineWidth = 1.5;
-                    ctx.stroke();
+                    ctx.lineWidth = 1.5; ctx.stroke();
                 }
             }
 
-            // Calculate Squash and Stretch based on velocity
             let wispSpeed = Math.hypot(wisp.vx, wisp.vy);
             let wispAngle = Math.atan2(wisp.vy, wisp.vx);
-            let stretchX = 4 + Math.min(wispSpeed * 0.4, 12);
-            let stretchY = Math.max(1.5, 4 - wispSpeed * 0.1);
-
-            // Draw the Wisp 
             ctx.beginPath();
-            ctx.ellipse(wisp.x, wisp.y, stretchX, stretchY, wispAngle, 0, Math.PI * 2);
+            ctx.ellipse(wisp.x, wisp.y, 4 + Math.min(wispSpeed * 0.4, 12), Math.max(1.5, 4 - wispSpeed * 0.1), wispAngle, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(200, 255, 255, 0.9)';
             ctx.shadowColor = 'rgba(0, 255, 255, 1)';
             ctx.shadowBlur = 15; 
             ctx.fill();
-
             ctx.restore();
         }
 
