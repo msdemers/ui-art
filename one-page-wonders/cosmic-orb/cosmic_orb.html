@@ -15,7 +15,7 @@
             overflow: hidden;
             font-family: sans-serif;
             color: white;
-            cursor: default; /* Fallback for the body */
+            cursor: default; 
         }
         
         #canvas-container {
@@ -30,8 +30,7 @@
         canvas {
             display: block;
             background: radial-gradient(circle at center, #0a0e1c 0%, #020205 100%);
-            /* Hide default cursors to show the custom Wisp */
-            cursor: none; 
+            cursor: none; /* Hide default cursor */
         }
 
         canvas:active {
@@ -133,7 +132,8 @@
     // --- Interaction State ---
     let isDragging = false;
     let prevMouse = { x: 0, y: 0 };
-    let dragVel = { x: 0, y: 0 };
+    let dragDelta = { x: 0, y: 0 }; 
+    let momentum = { x: 0, y: 0 };  
     
     let mouseHover = false;
     let mouse3D = { x: 0, y: 0, z: 0 };
@@ -167,7 +167,8 @@
         if (mx * mx + my * my <= radius * radius * 1.5) {
             isDragging = true;
             prevMouse = { x: e.clientX, y: e.clientY };
-            dragVel = { x: 0, y: 0 };
+            dragDelta = { x: 0, y: 0 };
+            momentum = { x: 0, y: 0 };
         }
     });
 
@@ -198,8 +199,8 @@
         if (isDragging) {
             const dx = e.clientX - prevMouse.x;
             const dy = e.clientY - prevMouse.y;
-            dragVel.x = dx * 0.008; 
-            dragVel.y = dy * 0.008;
+            dragDelta.x += dx; 
+            dragDelta.y += dy;
             prevMouse = { x: e.clientX, y: e.clientY };
         }
     });
@@ -239,17 +240,34 @@
 
         time += 0.04; 
 
-        if (!isDragging) {
-            dragVel.x *= 0.95;
-            dragVel.y *= 0.95;
-        }
-        
+        // 1:1 Tactile Rotation & Momentum Logic
         const baseRotation = 0.002;
-        const rotX = -dragVel.y; 
-        const rotY = dragVel.x + baseRotation;
+        let rotX = 0;
+        let rotY = 0;
+
+        if (isDragging) {
+            let angleX = dragDelta.x / radius;
+            let angleY = dragDelta.y / radius;
+            
+            rotX = -angleY;
+            rotY = angleX;
+
+            momentum.x = momentum.x * 0.5 + angleX * 0.5;
+            momentum.y = momentum.y * 0.5 + angleY * 0.5;
+
+            dragDelta.x = 0;
+            dragDelta.y = 0;
+        } else {
+            momentum.x *= 0.95;
+            momentum.y *= 0.95;
+            
+            rotX = -momentum.y;
+            rotY = momentum.x + baseRotation;
+        }
         
         rotatePoints(points, rotX, rotY);
 
+        // Project to 2D
         const projected = [];
         for (let i = 0; i < points.length; i++) {
             let p = points[i];
@@ -379,19 +397,14 @@
                 }
             }
 
-            // --- Calculate Squash and Stretch ---
-            // 1. Get the current speed and direction of the physics wisp
+            // Calculate Squash and Stretch based on velocity
             let wispSpeed = Math.hypot(wisp.vx, wisp.vy);
             let wispAngle = Math.atan2(wisp.vy, wisp.vx);
-
-            // 2. Map speed to visual stretch (capped so it doesn't break at extreme speeds)
-            // As it speeds up, it gets longer (radiusX) and slightly thinner (radiusY)
             let stretchX = 4 + Math.min(wispSpeed * 0.4, 12);
             let stretchY = Math.max(1.5, 4 - wispSpeed * 0.1);
 
-            // Draw the Wisp (Squashed and Stretched)
+            // Draw the Wisp 
             ctx.beginPath();
-            // ctx.ellipse takes: x, y, radiusX, radiusY, rotation, startAngle, endAngle
             ctx.ellipse(wisp.x, wisp.y, stretchX, stretchY, wispAngle, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(200, 255, 255, 0.9)';
             ctx.shadowColor = 'rgba(0, 255, 255, 1)';
