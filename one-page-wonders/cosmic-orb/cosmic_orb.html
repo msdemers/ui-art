@@ -135,8 +135,12 @@
             let z = sinPhi * sinTheta;
 
             // 3D Procedural Noise for rocky distortion
-            let noise = Math.sin(x*4) * Math.cos(y*4) * Math.sin(z*4);
-            let r = astRadius + noise * 12 + (Math.random() * 4);
+            // Deterministic 3D Procedural Noise 
+            // By replacing Math.random() with intersecting sine waves, identical 
+            // coordinates (like the poles) will correctly output identical heights.
+            let noise = Math.sin(x*4) * Math.cos(y*4) * Math.sin(z*4) * 12;
+            let detail = Math.sin(x*8 - y*5) * Math.cos(z*8 + x*3) * 4; // Replaces random()
+            let r = astRadius + noise + detail;
 
             let px = x * r, py = y * r, pz = z * r;
             astTargets.push({ x: px, y: py, z: pz });
@@ -284,18 +288,34 @@
             let v0 = projAstVerts[face[0]], v1 = projAstVerts[face[1]];
             let v2 = projAstVerts[face[2]], v3 = projAstVerts[face[3]];
 
-            // Compute Face Normal for Lighting
-            let nx = (v1.y-v0.y)*(v2.z-v0.z) - (v1.z-v0.z)*(v2.y-v0.y);
-            let ny = (v1.z-v0.z)*(v2.x-v0.x) - (v1.x-v0.x)*(v2.z-v0.z);
-            let nz = (v1.x-v0.x)*(v2.y-v0.y) - (v1.y-v0.y)*(v2.x-v0.x);
+            // Diagonal Cross Product
+            // Instead of comparing adjacent edges, we compare the two diagonals.
+            // This mathematically prevents 'NaN' errors at the collapsed poles.
+            let ax = v2.x - v0.x, ay = v2.y - v0.y, az = v2.z - v0.z;
+            let bx = v3.x - v1.x, by = v3.y - v1.y, bz = v3.z - v1.z;
+
+            let nx = ay * bz - az * by;
+            let ny = az * bx - ax * bz;
+            let nz = ax * by - ay * bx;
+            
+            // Invert the normals to point outward
+            nx = -nx; ny = -ny; nz = -nz;
+
             let len = Math.hypot(nx, ny, nz);
+            if (len === 0) continue; // Failsafe for completely collapsed faces
             nx /= len; ny /= len; nz /= len;
 
-            // Simple directional light from top-left
-            let lightDot = nx * -0.5 + ny * 0.5 + nz * 0.7;
+            // Backface Culling
+            if (nz <= 0) continue; 
+
+            // Proper Top-Left-Front light vector
+            let lx = -0.5, ly = -0.5, lz = 0.8;
+            let lLen = Math.hypot(lx, ly, lz);
+            lx /= lLen; ly /= lLen; lz /= lLen;
+
+            let lightDot = nx * lx + ny * ly + nz * lz;
             let brightness = Math.max(0, lightDot);
             
-            // Sort by the average Z of the face
             let faceZ = (v0.z + v1.z + v2.z + v3.z) / 4;
 
             projected.push({
