@@ -308,13 +308,21 @@
             // Backface Culling
             if (nz <= 0) continue; 
 
-            // Proper Top-Left-Front light vector
-            let lx = -0.5, ly = -0.5, lz = 0.8;
+            // Proper Top-Right-Grazing light vector (Distant Yellow Sun)
+            // L is the direction TOWARD the light source
+            let lx = 0.95;  // Pushed extremely far to the right
+            let ly = -0.2;  // Slightly from above to catch the upper ridges
+            let lz = 0.15;  // Barely grazing the front of the asteroid
+            
             let lLen = Math.hypot(lx, ly, lz);
             lx /= lLen; ly /= lLen; lz /= lLen;
 
             let lightDot = nx * lx + ny * ly + nz * lz;
-            let brightness = Math.max(0, lightDot);
+            
+            // Clamp the light to 0 FIRST, so dark sides stay dark.
+            let clampedLight = Math.max(0, lightDot);
+            // Adding a power curve gives us more control over the shadow falloff for a rocky effect.
+            let brightness = Math.pow(clampedLight, 2);
             
             let faceZ = (v0.z + v1.z + v2.z + v3.z) / 4;
 
@@ -323,6 +331,9 @@
                 pts: [v0, v1, v2, v3]
             });
         }
+
+        // Push the aura strictly behind the asteroid's maximum radius.
+        projected.push({ type: 'aura', z: -100 });
 
         // 5. Z-Sort Everything (Orbs and Faces intermingled)
         projected.sort((a, b) => a.z - b.z);
@@ -390,19 +401,43 @@
                 ctx.lineTo(pts[3].x2d, pts[3].y2d);
                 ctx.closePath();
 
-                // Dynamic lit colors for the dark slate asteroid
-                let baseR = 12, baseG = 15, baseB = 25;
-                let litR = 50, litG = 90, litB = 120;
+                // Dynamic lit colors: Deep cold shadow to harsh yellow sun
+                let baseR = 10,  baseG = 20, baseB = 35;   // Deep, cold space shadow
+                let litR = 175, litG = 165, litB = 145; // Harsh, rocky sunlight
+
                 let r = Math.floor(baseR + (litR - baseR) * item.brightness);
                 let g = Math.floor(baseG + (litG - baseG) * item.brightness);
                 let b = Math.floor(baseB + (litB - baseB) * item.brightness);
 
                 ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-                ctx.strokeStyle = ctx.fillStyle;
-                //ctx.strokeStyle = `rgba(${r+20}, ${g+20}, ${b+30}, 0.8)`;
-                ctx.lineWidth = 0.5;
+                ctx.strokeStyle = ctx.fillStyle; 
+                ctx.lineWidth = 1.0; 
                 ctx.fill();
                 ctx.stroke();
+            } else if (item.type === 'aura') {
+                if (currentMode !== 'lighter') {
+                    ctx.globalCompositeOperation = 'lighter';
+                    currentMode = 'lighter';
+                }
+
+                let realTime = performance.now() / 1000;
+                let pulse = (Math.sin(realTime * 1.2) + 1) / 2; 
+                
+                // Keep the corona tight to the rock
+                let innerEdge = astRadius * 0.9;
+                let outerEdge = astRadius * 1.25 + (pulse * 5); // Very tight falloff
+                let coronaAlpha = 0.25 + (pulse * 0.1); // Brighter, but contained
+
+                // A crisp Cyan/White energy mix
+                let grad = ctx.createRadialGradient(cx, cy, innerEdge, cx, cy, outerEdge);
+                grad.addColorStop(0, `rgba(0, 200, 255, ${coronaAlpha})`);
+                grad.addColorStop(0.4, `rgba(0, 100, 200, ${coronaAlpha * 0.4})`);
+                grad.addColorStop(1, `rgba(0, 0, 0, 0)`);
+
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(cx, cy, outerEdge, 0, Math.PI * 2);
+                ctx.fill();
             }
         }
 
