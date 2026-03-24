@@ -244,8 +244,8 @@
         rotatePoints(astTargets, rotX, rotY);
 
         // 3. Asteroid Vertex Spring Physics
-        const springK = 0.08;
-        const damp = 0.75; 
+        const springK = 0.005;
+        const damp = 0.88; 
         const projAstVerts = []; // We will fill this for face generation
         for (let i = 0; i < astVertices.length; i++) {
             let v = astVertices[i];
@@ -378,7 +378,8 @@
                 let b = Math.floor(baseB + (litB - baseB) * item.brightness);
 
                 ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-                ctx.strokeStyle = `rgba(${r+20}, ${g+20}, ${b+30}, 0.8)`;
+                ctx.strokeStyle = ctx.fillStyle;
+                //ctx.strokeStyle = `rgba(${r+20}, ${g+20}, ${b+30}, 0.8)`;
                 ctx.lineWidth = 0.5;
                 ctx.fill();
                 ctx.stroke();
