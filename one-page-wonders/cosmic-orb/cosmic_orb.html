@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic Glowing Orb</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #020206; /* Deep cosmos dark */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: sans-serif;
+        }
+
+        canvas {
+            background-color: #020206;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+            border-radius: 8px;
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="orbCanvas" width="800" height="800"></canvas>
+
+<script>
+    const canvas = document.getElementById('orbCanvas');
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width;
+    const height = canvas.height;
+    const cx = width / 2;
+    const cy = height / 2;
+
+    // --- Configuration ---
+    const sphereRadius = 260;
+    const particleCount = 1200;
+    const fov = 500;
+    const viewDistance = 700;
+
+    // --- Interaction State ---
+    let isDragging = false;
+    let isHovering = false;
+    let hoverTransition = 0; // Smoothly interpolates when hovering
+    let lastMouse = { x: 0, y: 0 };
+    
+    // Rotation angles
+    let rotX = 0;
+    let rotY = 0;
+    let rotZ = 0;
+    const autoRotSpeedX = 0.0015;
+    const autoRotSpeedY = 0.003;
+
+    let time = 0;
+
+    // --- Generate Static Constellation Background ---
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext('2d');
+
+    function drawConstellations() {
+        const stars = [];
+        const numStars = 150;
+        
+        // Generate stars
+        for (let i = 0; i < numStars; i++) {
+            stars.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius: Math.random() * 1.5 + 0.5,
+                alpha: Math.random() * 0.8 + 0.2
+            });
+        }
+
+        // Draw connecting lines for constellations
+        bgCtx.lineWidth = 0.5;
+        for (let i = 0; i < stars.length; i++) {
+            let s1 = stars[i];
+            bgCtx.beginPath();
+            bgCtx.arc(s1.x, s1.y, s1.radius, 0, Math.PI * 2);
+            bgCtx.fillStyle = `rgba(200, 230, 255, ${s1.alpha})`;
+            bgCtx.fill();
+
+            for (let j = i + 1; j < stars.length; j++) {
+                let s2 = stars[j];
+                let dist = Math.hypot(s1.x - s2.x, s1.y - s2.y);
+                if (dist < 60) {
+                    bgCtx.beginPath();
+                    bgCtx.moveTo(s1.x, s1.y);
+                    bgCtx.lineTo(s2.x, s2.y);
+                    bgCtx.strokeStyle = `rgba(100, 150, 255, ${0.15 * (1 - dist / 60)})`;
+                    bgCtx.stroke();
+                }
+            }
+        }
+    }
+    drawConstellations();
+
+    // --- Pre-render Glowing Particle ---
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = 32;
+    glowCanvas.height = 32;
+    const gctx = glowCanvas.getContext('2d');
+    const gradient = gctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    gradient.addColorStop(0.2, 'rgba(180, 230, 255, 0.8)');
+    gradient.addColorStop(0.5, 'rgba(80, 160, 255, 0.3)');
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    gctx.fillStyle = gradient;
+    gctx.fillRect(0, 0, 32, 32);
+
+    // --- Initialize 3D Particles on a Sphere (Fibonacci Lattice) ---
+    const particles = [];
+    const phi = Math.PI * (3 - Math.sqrt(5)); // Golden angle
+    for (let i = 0; i < particleCount; i++) {
+        let y = 1 - (i / (particleCount - 1)) * 2; // y goes from 1 to -1
+        let radiusAtY = Math.sqrt(1 - y * y);
+        let theta = phi * i;
+
+        let x = Math.cos(theta) * radiusAtY;
+        let z = Math.sin(theta) * radiusAtY;
+
+        particles.push({
+            ox: x * sphereRadius, // Original 3D coordinates
+            oy: y * sphereRadius,
+            oz: z * sphereRadius,
+            rx: 0, ry: 0, rz: 0   // Rotated coordinates
+        });
+    }
+
+    // --- Mouse Listeners ---
+    canvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        lastMouse = { x: e.offsetX, y: e.offsetY };
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        // Check hover state (is mouse over the projected orb?)
+        let dx = e.offsetX - cx;
+        let dy = e.offsetY - cy;
+        let dist = Math.hypot(dx, dy);
+        isHovering = dist < (sphereRadius * (fov / viewDistance));
+
+        // Handle rotation drag
+        if (isDragging) {
+            let deltaX = e.offsetX - lastMouse.x;
+            let deltaY = e.offsetY - lastMouse.y;
+            rotY += deltaX * 0.005;
+            rotX += deltaY * 0.005;
+            lastMouse = { x: e.offsetX, y: e.offsetY };
+        }
+    });
+
+    window.addEventListener('mouseup', () => isDragging = false);
+    canvas.addEventListener('mouseleave', () => {
+        isDragging = false;
+        isHovering = false;
+    });
+
+    // --- Animation Loop ---
+    function animate() {
+        requestAnimationFrame(animate);
+
+        // Clear canvas and draw static constellation background
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(bgCanvas, 0, 0);
+
+        // Update time and state
+        time += 0.015;
+        if (!isDragging) {
+            rotY += autoRotSpeedY;
+            rotX += autoRotSpeedX;
+        }
+        
+        // Smooth transition for hover effect
+        hoverTransition += ((isHovering ? 1 : 0) - hoverTransition) * 0.05;
+
+        // Precalculate rotation sines and cosines
+        const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+        const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+
+        // Apply 3D transformations and project to 2D
+        const projected = [];
+
+        for (let i = 0; i < particleCount; i++) {
+            let p = particles[i];
+
+            // 1. Rotate around X axis
+            let xy = p.oy * cosX - p.oz * sinX;
+            let xz = p.oy * sinX + p.oz * cosX;
+
+            // 2. Rotate around Y axis
+            let yz = xz * cosY - p.ox * sinY;
+            let yx = xz * sinY + p.ox * cosY;
+
+            p.rx = yx;
+            p.ry = xy;
+            p.rz = yz;
+
+            // 3. Organic Wave Calculation (using composite sine waves based on original coords and time)
+            // Hovering introduces a turbulent high-frequency phase shift
+            let turbulence = hoverTransition * Math.sin(p.ox * 0.02 + time * 5);
+            let waveBase = Math.sin(p.ox * 0.015 + time * 1.2 + turbulence) + 
+                           Math.cos(p.oy * 0.015 - time * 0.8) + 
+                           Math.sin(p.oz * 0.015 + time);
+                           
+            // Normalize wave roughly between 0 and 1
+            let pulse = (waveBase + 3) / 6;
+
+            // 4. 3D to 2D Projection
+            let depth = viewDistance + p.rz;
+            let scale = fov / depth;
+
+            let projX = cx + (p.rx * scale);
+            let projY = cy + (p.ry * scale);
+
+            // 5. Depth shading & styling
+            let zRatio = (p.rz + sphereRadius) / (sphereRadius * 2); // 0 (back) to 1 (front)
+            let baseAlpha = 0.1 + (zRatio * 0.9);
+            let alpha = baseAlpha * pulse;
+            let size = (2 + pulse * 6) * scale;
+
+            projected.push({ x: projX, y: projY, z: p.rz, size: size, alpha: alpha });
+        }
+
+        // Sort by Z index for correct depth rendering (painter's algorithm)
+        projected.sort((a, b) => b.z - a.z);
+
+        // Render particles
+        ctx.globalCompositeOperation = 'screen'; // Creates a vivid light blending effect
+        
+        for (let i = 0; i < projected.length; i++) {
+            let p = projected[i];
+            
+            ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
+            // Draw pre-rendered glow gradient
+            ctx.drawImage(
+                glowCanvas, 
+                p.x - p.size, 
+                p.y - p.size, 
+                p.size * 2, 
+                p.size * 2
+            );
+        }
+        
+        // Reset composite operation for the next frame's background pass
+        ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // Start animation
+    animate();
+</script>
+
+</body>
+</html>

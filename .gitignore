@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+venv/
+.venv/
+vendor/
+
+# Build outputs
+dist/
+build/
+*.exe
+*.pyc
+
+# Local environment secrets
+.env
+.env.local
