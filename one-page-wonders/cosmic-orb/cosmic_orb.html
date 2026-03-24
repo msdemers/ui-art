@@ -3,24 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cosmic Glowing Orb</title>
+    <title>Cosmic 3D Orb</title>
     <style>
         body {
+            background-color: #030308;
             margin: 0;
-            padding: 0;
-            background-color: #020206; /* Deep cosmos dark */
+            height: 100vh;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
             overflow: hidden;
             font-family: sans-serif;
+            color: white;
+        }
+        
+        #canvas-container {
+            position: relative;
+            width: 800px;
+            height: 800px;
+            border-radius: 12px;
+            box-shadow: 0 0 50px rgba(10, 30, 80, 0.5);
+            overflow: hidden;
         }
 
         canvas {
-            background-color: #020206;
-            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
-            border-radius: 8px;
+            display: block;
+            background: radial-gradient(circle at center, #0a0e1c 0%, #020205 100%);
             cursor: grab;
         }
 
@@ -31,7 +39,9 @@
 </head>
 <body>
 
-<canvas id="orbCanvas" width="800" height="800"></canvas>
+<div id="canvas-container">
+    <canvas id="orbCanvas" width="800" height="800"></canvas>
+</div>
 
 <script>
     const canvas = document.getElementById('orbCanvas');
@@ -41,225 +51,299 @@
     const cx = width / 2;
     const cy = height / 2;
 
-    // --- Configuration ---
-    const sphereRadius = 260;
-    const particleCount = 1200;
-    const fov = 500;
-    const viewDistance = 700;
-
-    // --- Interaction State ---
-    let isDragging = false;
-    let isHovering = false;
-    let hoverTransition = 0; // Smoothly interpolates when hovering
-    let lastMouse = { x: 0, y: 0 };
-    
-    // Rotation angles
-    let rotX = 0;
-    let rotY = 0;
-    let rotZ = 0;
-    const autoRotSpeedX = 0.0015;
-    const autoRotSpeedY = 0.003;
-
-    let time = 0;
-
-    // --- Generate Static Constellation Background ---
+    // Background Constellations Setup
     const bgCanvas = document.createElement('canvas');
-    bgCanvas.width = width;
-    bgCanvas.height = height;
+    const parallaxPadding = 60; // Extra width/height to hide the edges when shifting
+    bgCanvas.width = width + parallaxPadding * 2;
+    bgCanvas.height = height + parallaxPadding * 2;
     const bgCtx = bgCanvas.getContext('2d');
 
-    function drawConstellations() {
+    function createConstellations() {
         const stars = [];
-        const numStars = 150;
+        const numStars = 250; // Increased slightly for the larger canvas
         
-        // Generate stars
         for (let i = 0; i < numStars; i++) {
             stars.push({
-                x: Math.random() * width,
-                y: Math.random() * height,
-                radius: Math.random() * 1.5 + 0.5,
+                x: Math.random() * bgCanvas.width,
+                y: Math.random() * bgCanvas.height,
+                size: Math.random() * 1.5 + 0.5,
                 alpha: Math.random() * 0.8 + 0.2
             });
         }
 
-        // Draw connecting lines for constellations
         bgCtx.lineWidth = 0.5;
-        for (let i = 0; i < stars.length; i++) {
-            let s1 = stars[i];
-            bgCtx.beginPath();
-            bgCtx.arc(s1.x, s1.y, s1.radius, 0, Math.PI * 2);
-            bgCtx.fillStyle = `rgba(200, 230, 255, ${s1.alpha})`;
-            bgCtx.fill();
-
-            for (let j = i + 1; j < stars.length; j++) {
-                let s2 = stars[j];
-                let dist = Math.hypot(s1.x - s2.x, s1.y - s2.y);
-                if (dist < 60) {
-                    bgCtx.beginPath();
-                    bgCtx.moveTo(s1.x, s1.y);
-                    bgCtx.lineTo(s2.x, s2.y);
-                    bgCtx.strokeStyle = `rgba(100, 150, 255, ${0.15 * (1 - dist / 60)})`;
-                    bgCtx.stroke();
+        for (let i = 0; i < 50; i++) {
+            let s1 = stars[Math.floor(Math.random() * stars.length)];
+            let closest = null;
+            let minDist = Infinity;
+            
+            for (let s2 of stars) {
+                if (s1 === s2) continue;
+                let d = Math.hypot(s1.x - s2.x, s1.y - s2.y);
+                if (d < 120 && d < minDist) {
+                    minDist = d;
+                    closest = s2;
                 }
             }
+            
+            if (closest) {
+                bgCtx.beginPath();
+                bgCtx.moveTo(s1.x, s1.y);
+                bgCtx.lineTo(closest.x, closest.y);
+                bgCtx.strokeStyle = `rgba(100, 150, 255, ${Math.random() * 0.15 + 0.05})`;
+                bgCtx.stroke();
+            }
+        }
+
+        for (let star of stars) {
+            bgCtx.beginPath();
+            bgCtx.arc(star.x, star.y, star.size, 0, Math.PI * 2);
+            bgCtx.fillStyle = `rgba(200, 230, 255, ${star.alpha})`;
+            bgCtx.fill();
         }
     }
-    drawConstellations();
+    createConstellations();
 
-    // --- Pre-render Glowing Particle ---
-    const glowCanvas = document.createElement('canvas');
-    glowCanvas.width = 32;
-    glowCanvas.height = 32;
-    const gctx = glowCanvas.getContext('2d');
-    const gradient = gctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-    gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    gradient.addColorStop(0.2, 'rgba(180, 230, 255, 0.8)');
-    gradient.addColorStop(0.5, 'rgba(80, 160, 255, 0.3)');
-    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    gctx.fillStyle = gradient;
-    gctx.fillRect(0, 0, 32, 32);
+    // Orb Setup
+    const numPoints = 1500;
+    const radius = 260;
+    const points = [];
+    const focalLength = 800;
 
-    // --- Initialize 3D Particles on a Sphere (Fibonacci Lattice) ---
-    const particles = [];
-    const phi = Math.PI * (3 - Math.sqrt(5)); // Golden angle
-    for (let i = 0; i < particleCount; i++) {
-        let y = 1 - (i / (particleCount - 1)) * 2; // y goes from 1 to -1
-        let radiusAtY = Math.sqrt(1 - y * y);
+    const phi = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < numPoints; i++) {
+        let y = 1 - (i / (numPoints - 1)) * 2;
+        let rad = Math.sqrt(1 - y * y);
         let theta = phi * i;
+        
+        let x = Math.cos(theta) * rad * radius;
+        let z = Math.sin(theta) * rad * radius;
 
-        let x = Math.cos(theta) * radiusAtY;
-        let z = Math.sin(theta) * radiusAtY;
+        // Generate a random multiplier between 0.3 (tiny) and 1.5 (large)
+        let randomSize = Math.random() * 1.2 + 0.3;
 
-        particles.push({
-            ox: x * sphereRadius, // Original 3D coordinates
-            oy: y * sphereRadius,
-            oz: z * sphereRadius,
-            rx: 0, ry: 0, rz: 0   // Rotated coordinates
+        points.push({
+            x: x, y: y * radius, z: z,
+            ox: x, oy: y * radius, oz: z,
+            baseSize: randomSize // Store it permanently for this point
         });
     }
 
-    // --- Mouse Listeners ---
+    // Interaction State
+    let isDragging = false;
+    let prevMouse = { x: 0, y: 0 };
+    let dragVel = { x: 0, y: 0 };
+    
+    let mouseHover = false;
+    let mouse3D = { x: 0, y: 0, z: 0 };
+    
+    // New Parallax State
+    let mouseNormX = 0;
+    let mouseNormY = 0;
+    let bgOffsetX = 0;
+    let bgOffsetY = 0;
+
+    // Mouse Events
     canvas.addEventListener('mousedown', (e) => {
-        isDragging = true;
-        lastMouse = { x: e.offsetX, y: e.offsetY };
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left - cx;
+        const my = e.clientY - rect.top - cy;
+        
+        if (mx * mx + my * my <= radius * radius * 1.5) {
+            isDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+            dragVel = { x: 0, y: 0 };
+        }
     });
 
-    canvas.addEventListener('mousemove', (e) => {
-        // Check hover state (is mouse over the projected orb?)
-        let dx = e.offsetX - cx;
-        let dy = e.offsetY - cy;
-        let dist = Math.hypot(dx, dy);
-        isHovering = dist < (sphereRadius * (fov / viewDistance));
+    window.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const rawX = e.clientX - rect.left;
+        const rawY = e.clientY - rect.top;
+        const mx = rawX - cx;
+        const my = rawY - cy;
 
-        // Handle rotation drag
+        // Track normalized mouse position for parallax (-1 to 1)
+        mouseNormX = mx / cx;
+        mouseNormY = my / cy;
+
+        const d2 = mx * mx + my * my;
+        const r2 = radius * radius;
+        
+        if (d2 <= r2) {
+            mouseHover = true;
+            mouse3D = { x: mx, y: my, z: Math.sqrt(r2 - d2) };
+        } else {
+            mouseHover = false;
+        }
+
         if (isDragging) {
-            let deltaX = e.offsetX - lastMouse.x;
-            let deltaY = e.offsetY - lastMouse.y;
-            rotY += deltaX * 0.005;
-            rotX += deltaY * 0.005;
-            lastMouse = { x: e.offsetX, y: e.offsetY };
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            dragVel.x = dx * 0.008; 
+            dragVel.y = dy * 0.008;
+            prevMouse = { x: e.clientX, y: e.clientY };
         }
     });
 
     window.addEventListener('mouseup', () => isDragging = false);
-    canvas.addEventListener('mouseleave', () => {
+    window.addEventListener('mouseleave', () => {
         isDragging = false;
-        isHovering = false;
+        mouseHover = false;
     });
 
-    // --- Animation Loop ---
-    function animate() {
-        requestAnimationFrame(animate);
+    // Rotation Math
+    function rotatePoints(pts, angleX, angleY) {
+        const cx = Math.cos(angleX), sx = Math.sin(angleX);
+        const cy = Math.cos(angleY), sy = Math.sin(angleY);
 
-        // Clear canvas and draw static constellation background
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(bgCanvas, 0, 0);
+        for (let p of pts) {
+            let y1 = p.y * cx - p.z * sx;
+            let z1 = p.y * sx + p.z * cx;
 
-        // Update time and state
-        time += 0.015;
-        if (!isDragging) {
-            rotY += autoRotSpeedY;
-            rotX += autoRotSpeedX;
+            let x2 = p.x * cy + z1 * sy;
+            let z2 = -p.x * sy + z1 * cy;
+
+            p.x = x2;
+            p.y = y1;
+            p.z = z2;
         }
-        
-        // Smooth transition for hover effect
-        hoverTransition += ((isHovering ? 1 : 0) - hoverTransition) * 0.05;
-
-        // Precalculate rotation sines and cosines
-        const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-        const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-
-        // Apply 3D transformations and project to 2D
-        const projected = [];
-
-        for (let i = 0; i < particleCount; i++) {
-            let p = particles[i];
-
-            // 1. Rotate around X axis
-            let xy = p.oy * cosX - p.oz * sinX;
-            let xz = p.oy * sinX + p.oz * cosX;
-
-            // 2. Rotate around Y axis
-            let yz = xz * cosY - p.ox * sinY;
-            let yx = xz * sinY + p.ox * cosY;
-
-            p.rx = yx;
-            p.ry = xy;
-            p.rz = yz;
-
-            // 3. Organic Wave Calculation (using composite sine waves based on original coords and time)
-            // Hovering introduces a turbulent high-frequency phase shift
-            let turbulence = hoverTransition * Math.sin(p.ox * 0.02 + time * 5);
-            let waveBase = Math.sin(p.ox * 0.015 + time * 1.2 + turbulence) + 
-                           Math.cos(p.oy * 0.015 - time * 0.8) + 
-                           Math.sin(p.oz * 0.015 + time);
-                           
-            // Normalize wave roughly between 0 and 1
-            let pulse = (waveBase + 3) / 6;
-
-            // 4. 3D to 2D Projection
-            let depth = viewDistance + p.rz;
-            let scale = fov / depth;
-
-            let projX = cx + (p.rx * scale);
-            let projY = cy + (p.ry * scale);
-
-            // 5. Depth shading & styling
-            let zRatio = (p.rz + sphereRadius) / (sphereRadius * 2); // 0 (back) to 1 (front)
-            let baseAlpha = 0.1 + (zRatio * 0.9);
-            let alpha = baseAlpha * pulse;
-            let size = (2 + pulse * 6) * scale;
-
-            projected.push({ x: projX, y: projY, z: p.rz, size: size, alpha: alpha });
-        }
-
-        // Sort by Z index for correct depth rendering (painter's algorithm)
-        projected.sort((a, b) => b.z - a.z);
-
-        // Render particles
-        ctx.globalCompositeOperation = 'screen'; // Creates a vivid light blending effect
-        
-        for (let i = 0; i < projected.length; i++) {
-            let p = projected[i];
-            
-            ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
-            // Draw pre-rendered glow gradient
-            ctx.drawImage(
-                glowCanvas, 
-                p.x - p.size, 
-                p.y - p.size, 
-                p.size * 2, 
-                p.size * 2
-            );
-        }
-        
-        // Reset composite operation for the next frame's background pass
-        ctx.globalCompositeOperation = 'source-over';
     }
 
-    // Start animation
+    let time = 0;
+
+    // Main Animation Loop
+    // Main Animation Loop
+    function animate() {
+        // 1. Reset to normal blending for the background and clearing
+        ctx.globalCompositeOperation = 'source-over'; 
+        ctx.clearRect(0, 0, width, height);
+        
+        // Parallax background logic
+        bgOffsetX += (-mouseNormX * parallaxPadding - bgOffsetX) * 0.05;
+        bgOffsetY += (-mouseNormY * parallaxPadding - bgOffsetY) * 0.05;
+        ctx.drawImage(bgCanvas, -parallaxPadding + bgOffsetX, -parallaxPadding + bgOffsetY);
+
+        time += 0.04; 
+
+        if (!isDragging) {
+            dragVel.x *= 0.95;
+            dragVel.y *= 0.95;
+        }
+        
+        const baseRotation = 0.002;
+        const rotX = -dragVel.y; 
+        const rotY = dragVel.x + baseRotation;
+        
+        rotatePoints(points, rotX, rotY);
+
+        const projected = [];
+        for (let i = 0; i < points.length; i++) {
+            let p = points[i];
+            let scale = focalLength / (focalLength - p.z);
+            projected.push({
+                x2d: p.x * scale + cx,
+                y2d: p.y * scale + cy,
+                z: p.z,
+                scale: scale,
+                ref: p 
+            });
+        }
+        projected.sort((a, b) => a.z - b.z);
+
+        // 2. Switch to Additive Blending for the energy dots
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let p of projected) {
+            let px = p.ref.x, py = p.ref.y, pz = p.ref.z;
+            let ox = p.ref.ox, oy = p.ref.oy, oz = p.ref.oz;
+
+            // 1. Calculate Organic Wave (Drifting slowly)
+            let waveX = Math.sin(ox * 0.02 + time * 0.5);
+            let waveY = Math.cos(oy * 0.025 - time * 0.4);
+            let waveZ = Math.sin(oz * 0.015 + time * 0.3);
+            
+            let wave = ((waveX + waveY + waveZ) / 3 + 1) / 2;
+
+            let mouseEffect = 0;
+            if (mouseHover && pz > 0) {
+                let dist = Math.hypot(px - mouse3D.x, py - mouse3D.y, pz - mouse3D.z);
+                const influenceRadius = 220;
+                
+                if (dist < influenceRadius) {
+                    // 1. Halved Pulse Rate (36 BPM / 0.6 beats per second)
+                    let realTimeSeconds = performance.now() / 1000;
+                    let throb = (Math.sin(realTimeSeconds * 0.6 * Math.PI * 2) + 1) / 2;
+                    
+                    let falloff = 1 - (dist / influenceRadius);
+                    falloff = falloff * falloff;
+                    
+                    // 2. Split the effect: mostly constant, partially pulsing
+                    // A solid base of 1.4 ensures it always pierces the magenta threshold.
+                    // The throb is reduced to a 0.5 multiplier, acting as a gentle swell on top.
+                    let constantGlow = 1.4;
+                    let pulseGlow = throb * 0.5;
+                    
+                    // 3. Apply the spatial falloff to the combined light pool
+                    mouseEffect = (constantGlow + pulseGlow) * falloff; 
+                }
+            }
+
+            // Boost Overall Brightness
+            let intensity = (wave * 1.6) + mouseEffect;
+            intensity = Math.max(0, Math.min(2.5, intensity)); 
+
+            let baseAlpha = pz < 0 ? 0.05 : 0.4;
+            let alpha = Math.min(1, baseAlpha + intensity * 0.5);
+            
+            // New: Z-Axis Depth Damping
+            // If the point is on the back half (pz < 0), we calculate how far back it is.
+            // Math.abs(pz) / radius gives a percentage from 0 (equator) to 1 (very back).
+            // Multiplying by 0.6 means the very back dots shrink by an extra 60%.
+            let depthDamping = pz < 0 ? 1 - (Math.abs(pz) / radius) * 0.6 : 1;
+            
+            // Apply the random baseSize to the final visual footprint
+            let size = (0.5 + intensity * 1.8) * p.scale * depthDamping * p.ref.baseSize;
+
+            // 2. Color Mapping (Lerping)
+            // Normalize intensity from a 0-2.5 scale down to a 0.0-1.0 scale
+            let t = intensity / 2.5; 
+            let r, g, b;
+
+            if (t < 0.5) {
+                // Lower half: Map from Deep Cosmic Blue to Bright Cyan
+                let localT = t * 2; // Scale to 0.0 - 1.0 for this segment
+                r = Math.floor(10 + (0 - 10) * localT);
+                g = Math.floor(30 + (255 - 30) * localT);
+                b = Math.floor(100 + (255 - 100) * localT);
+            } else {
+                // Upper half: Map from Bright Cyan to Vibrant Magenta (The Peaks)
+                let localT = (t - 0.5) * 2;
+                r = Math.floor(0 + (255 - 0) * localT);
+                g = Math.floor(255 + (0 - 255) * localT);
+                b = Math.floor(255 + (255 - 255) * localT); // Stays at 255
+            }
+
+            // 3. Render the Glow and Core
+            // Outer diffuse glow
+            ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha * 0.25})`;
+            ctx.beginPath();
+            ctx.arc(p.x2d, p.y2d, size * 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Inner bright core (push the RGB channels slightly closer to white for a hotter center)
+            let coreR = Math.min(255, r + 50);
+            let coreG = Math.min(255, g + 50);
+            let coreB = Math.min(255, b + 50);
+            
+            ctx.fillStyle = `rgba(${coreR}, ${coreG}, ${coreB}, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x2d, p.y2d, size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        requestAnimationFrame(animate);
+    }
+
     animate();
 </script>
-
-</body>
-</html>
